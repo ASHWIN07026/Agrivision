@@ -3,7 +3,7 @@ import LanguageSelect from './LanguageSelect';
 import { useI18n } from '../i18n/I18nContext';
 
 const PANELS = [
-  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'dashboard', labelKey: 'nav.dashboard' },
   { id: 'disease', labelKey: 'nav.disease' },
   { id: 'yield', labelKey: 'nav.yield' },
   { id: 'supplies', labelKey: 'nav.supplies' },

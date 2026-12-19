@@ -39,7 +39,8 @@ def _request(endpoint, params, key):
     params = {**params, 'apiKey': key}
     request = Request(f'https://api.geoapify.com/{endpoint}?{urlencode(params)}', headers={'Accept':'application/json'})
     try:
-        with urlopen(request, timeout=10) as response:
+        # The request uses a fixed HTTPS provider host.
+        with urlopen(request, timeout=10) as response:  # nosec B310
             content = response.read(2 * 1024 * 1024 + 1)
     except HTTPError as exc:
         # Never echo the upstream URL: it contains the private key.

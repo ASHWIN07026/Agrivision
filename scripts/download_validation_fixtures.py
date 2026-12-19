@@ -7,10 +7,11 @@ These are test inputs only and are not included in the production image.
 import hashlib
 import json
 from pathlib import Path
+from tempfile import gettempdir
 from urllib.request import urlopen
 root = Path(__file__).resolve().parents[1]
-target = Path('/tmp/agrivision-validation')
-target.mkdir(exist_ok=True)
+target = Path(gettempdir()) / 'agrivision-validation'
+target.mkdir(parents=True, exist_ok=True)
 for name, spec in json.loads((root / 'models/validation/test_fixtures.json').read_text()).items():
     with urlopen(spec['url'], timeout=30) as response:
         content = response.read(5 * 1024 * 1024)

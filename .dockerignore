@@ -7,3 +7,9 @@ frontend/dist
 AgriVision_Render_Free.zip
 models/validation/*.onnx
 models/validation/*.download
+
+**/.venv
+**/venv
+**/*.sqlite3
+**/*.db
+**/*.log

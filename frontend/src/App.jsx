@@ -1,4 +1,7 @@
 import { clearRetiredAccountSession } from './utils/retiredAccounts';
+import FarmIntelligence from './components/FarmIntelligence';
+import PlantAssistant from './components/PlantAssistant';
+import LeafArea from './components/LeafArea';
 import OverviewPanel from './components/OverviewPanel';
 import { useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
@@ -9,6 +12,7 @@ import YieldCard from './components/YieldCard';
 import MarketplaceCard from './components/MarketplaceCard';
 import SuppliesCard from './components/SuppliesCard';
 import { I18nProvider } from './i18n/I18nContext';
+import { readJsonResponse } from './utils/apiResponse';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const INITIAL_STATUS = {
@@ -26,7 +30,8 @@ function Dashboard() {
   });
   const [modelStatus, setModelStatus] = useState(INITIAL_STATUS);
   const [yieldOptions, setYieldOptions] = useState(null);
-  const [apiError, setApiError] = useState('');
+  const [apiError, setApiError] = useState(false);
+  const [healthAttempt, setHealthAttempt] = useState(0);
   const [diseaseResult, setDiseaseResult] = useState(null);
 
   useEffect(() => {
@@ -37,20 +42,20 @@ function Dashboard() {
       try {
         const response = await fetch(`${API_BASE}/api/health`);
         if (!response.ok) throw new Error(`API health check failed (${response.status}).`);
-        const status = await response.json();
+        const status = await readJsonResponse(response);
         if (cancelled) return;
         setModelStatus({ ...status, api_available: true });
-        setApiError('');
+        setApiError(false);
 
         if (status.yield_model_available) {
           const optionsResponse = await fetch(`${API_BASE}/api/yield/options`);
           if (!optionsResponse.ok) throw new Error(`Yield options unavailable (${optionsResponse.status}).`);
-          const options = await optionsResponse.json();
+          const options = await readJsonResponse(optionsResponse);
           if (!cancelled) setYieldOptions(options);
         }
       } catch (error) {
         if (cancelled) return;
-        setApiError(error.message || 'FastAPI backend is unavailable.');
+        setApiError(true);
       }
     };
 
@@ -58,7 +63,7 @@ function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [healthAttempt]);
 
   return (
     <>
@@ -67,10 +72,12 @@ function Dashboard() {
         onPanelChange={setActivePanel}
       />
       <div className="dashboard-container">
-        <Header modelStatus={modelStatus} apiError={apiError} />
+        <Header modelStatus={modelStatus} apiError={apiError} onRetry={() => setHealthAttempt(n => n + 1)} />
         <main id="main-content" className="module-panels">
           <section id="panel-dashboard" role="tabpanel" aria-labelledby="tab-dashboard" hidden={activePanel !== 'dashboard'}>
             <OverviewPanel modelStatus={modelStatus} onNavigate={setActivePanel} />
+            <FarmIntelligence modelStatus={modelStatus} />
+            <PlantAssistant />
           </section>
           <section
             id="panel-disease"
@@ -82,6 +89,7 @@ function Dashboard() {
           >
             <DiseaseCard modelStatus={modelStatus} onResultChange={setDiseaseResult} />
             <LeafCareLookup prediction={diseaseResult} />
+            <LeafArea />
           </section>
           <section
             id="panel-yield"

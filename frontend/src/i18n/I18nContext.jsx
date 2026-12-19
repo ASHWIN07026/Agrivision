@@ -1,12 +1,15 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { LANGUAGES, TRANSLATIONS } from './translations';
+import { core } from './coreTranslations';
+import { languages } from './farmTranslations';
 
 const I18nContext = createContext(null);
 const STORAGE_KEY = 'agrivision-language';
 
 export function I18nProvider({ children }) {
   const [language, setLanguage] = useState(() => {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
+    let saved = null;
+    try { saved = window.localStorage?.getItem(STORAGE_KEY); } catch { /* Storage is optional. */ }
     return Object.prototype.hasOwnProperty.call(LANGUAGES, saved) ? saved : 'en';
   });
 
@@ -22,11 +25,11 @@ export function I18nProvider({ children }) {
       if (!Object.prototype.hasOwnProperty.call(LANGUAGES, nextLanguage)) {
         throw new Error(`Unsupported language: ${nextLanguage}`);
       }
-      window.localStorage.setItem(STORAGE_KEY, nextLanguage);
+      try { window.localStorage?.setItem(STORAGE_KEY, nextLanguage); } catch { /* Storage is optional. */ }
       setLanguage(nextLanguage);
     },
     t: (key, values = {}) => {
-      const template = TRANSLATIONS[language][key] ?? TRANSLATIONS.en[key] ?? key;
+      const template = core[key]?.[languages.indexOf(language)] ?? TRANSLATIONS[language][key] ?? TRANSLATIONS.en[key] ?? key;
       return Object.entries(values).reduce(
         (text, [name, replacement]) => text.replaceAll(`{${name}}`, String(replacement)),
         template,

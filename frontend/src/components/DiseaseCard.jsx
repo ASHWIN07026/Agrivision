@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import ResultBox from './ResultBox';
 import DiseaseCare from './DiseaseCare';
+import ModelExplanation from './ModelExplanation';
 import { prepareCameraPhoto } from '../utils/cameraPhoto';
 import { useI18n } from '../i18n/I18nContext';
+import { translate } from '../i18n/farmTranslations';
+import { apiErrorText, readJsonResponse } from '../utils/apiResponse';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -30,7 +33,8 @@ export function formatCategory(category, t) {
 }
 
 export default function DiseaseCard({ modelStatus, onResultChange }) {
-  const { t, locale } = useI18n();
+  const { t, locale, language } = useI18n();
+  const f = key => translate(key, language);
   const [imagePreview, setImagePreview] = useState(null);
   const [fileName, setFileName] = useState('');
   const [selectedCrop, setSelectedCrop] = useState('auto');
@@ -110,7 +114,7 @@ export default function DiseaseCard({ modelStatus, onResultChange }) {
       formData.append('file', file);
       formData.append('crop', selectedCrop);
       const response = await fetch(`${API_BASE}/api/disease/predict`, { method: 'POST', body: formData });
-      const data = await response.json();
+      const data = await readJsonResponse(response);
       if (data?.status === 'not_trained') {
         setResult(data);
       } else if (!response.ok || data?.status !== 'ok') {
@@ -119,7 +123,7 @@ export default function DiseaseCard({ modelStatus, onResultChange }) {
         setResult(data);
       }
     } catch (requestError) {
-      setError(requestError.message || 'The model could not produce a prediction.');
+      setError(apiErrorText(requestError, language, 'apiUnavailable'));
     } finally {
       setLoading(false);
     }
@@ -163,7 +167,7 @@ export default function DiseaseCard({ modelStatus, onResultChange }) {
                 onChange={handleCropChange}
                 disabled={loading}
               >
-                <option value="auto">Auto-detect supported crop</option>
+                <option value="auto">{f('autoCrop')}</option>
                 <option value="tomato">{t('disease.tomato')}</option>
                 <option value="potato">{t('disease.potato')}</option>
                 <option value="pepper">{t('disease.pepper')}</option>
@@ -205,10 +209,10 @@ export default function DiseaseCard({ modelStatus, onResultChange }) {
               hidden disabled={loading} aria-label="Take a leaf photo"
               onChange={(event) => handleImageChange(event, true)} />
             <button className="btn" type="button" disabled={loading} onClick={() => cameraInput.current?.click()}>
-              Take photo
+              {f('camera')}
             </button>
-            <p className="field-hint">Use your rear camera for a close-up leaf photo. If camera capture is unavailable, upload a photo. Large camera photos are resized before analysis.</p>
-            <p className="field-hint">Automatic detection covers tomato, potato and bell pepper only; it cannot identify tomato varieties, Tulsi or Powdery Mildew.</p>
+            <p className="field-hint">{f('cameraNote')}</p>
+            <p className="field-hint">{f('cropScope')}</p>
             <button
               className="btn btn-primary"
               type="submit"
@@ -229,6 +233,7 @@ export default function DiseaseCard({ modelStatus, onResultChange }) {
         <div className="workbench-result" aria-live="polite">
           {result ? (
             <ResultBox title={t('disease.result')}>
+              {result.history_saved === false && <p className="warning-banner">{f('historyNotSaved')}</p>}
               <div className="result-row">
                 <span className="result-label">{t('disease.predicted')}</span>
                 <span className="result-value disease-name">
@@ -255,6 +260,7 @@ export default function DiseaseCard({ modelStatus, onResultChange }) {
                   >
                     <div className="confidence-bar" style={{ width: `${Math.min(confidence, 100)}%` }} />
                   </div>
+                  <p className="result-note">{f('confidenceNote')}</p>
                   <details className="disclosure">
                     <summary>{t('disease.modelDetails')}</summary>
                     <div className="result-row">
@@ -266,9 +272,10 @@ export default function DiseaseCard({ modelStatus, onResultChange }) {
                       <span className="result-value">{Number(result.inference_ms).toFixed(1)} ms</span>
                     </div>
                   </details>
+                  <ModelExplanation file={selectedFile} />
                   <details className="disclosure" open key={result.disease}>
                     <summary>{t('disease.careDetails')}</summary>
-                    {result.guidance && <p className="result-note">{result.guidance}</p>}
+                    {result.guidance && <p className="result-note">{t('care.disclaimer')}</p>}
                     <DiseaseCare category={result.disease} />
                   </details>
                 </>

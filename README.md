@@ -602,3 +602,119 @@ If you find AgriVision useful, consider giving the repository a star.
 ## Agriculture marketplace API
 
 AgriVision now includes its own agriculture-only listings, expiring seller offers and nearby registered-shop API, with an integrated supplies-page panel. It does not require a data.gov.in key. See [Marketplace API setup and limitations](docs/marketplace-api.md). Real submissions are required; no products, offers or shops are fabricated.
+
+## Semester 8 agricultural intelligence extension
+
+The active React dashboard retains the original navigation and styling. Its additional cards expose weather, soil guidance, a crop calendar, published market comparisons and shared local activity. The disease panel includes mask proposals, area calculation and an optional model explanation.
+
+```mermaid
+flowchart LR
+  UI[React and Vite dashboard] --> API[FastAPI]
+  API --> ML[Existing LiteRT and yield models]
+  API --> DB[Local SQLite history]
+  API --> Weather[Open-Meteo]
+  API --> Market[AGMARKNET via data.gov.in]
+  API --> Guidance[Rule-based crop guidance]
+```
+
+### Local setup
+
+Use Python 3.12 and Node 22. From the repository root in PowerShell
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-deploy.txt httpx
+.\.venv\Scripts\python.exe scripts/download_leaf_validator.py
+Set-Location backend
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
+```
+
+In a second terminal from the repository root
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Open the Vite address shown in the terminal. The Vite proxy forwards API requests to port 8000. FastAPI serves its interactive API documentation at /docs. The validator download requires access to the public artifact URL in models/validation/metadata.json.
+
+### Configuration
+
+Copy .env.example to .env for reference and set variables in the backend process environment before starting it. The application does not automatically load this file.
+
+- DATA_GOV_IN_API_KEY enables published AGMARKNET records. Obtain a key from data.gov.in with access to the configured resource.
+- GEOAPIFY_API_KEY enables existing mapped shop lookup.
+- AGRI_CROP_PROFILE_PATH optionally selects a locally calibrated JSON crop profile file.
+- AGRI_HISTORY_DB optionally selects the SQLite file. The default is backend/history.sqlite3.
+- AGRI_HEAT_C and AGRI_HEAVY_RAIN_MM configure indicative daily alert thresholds, defaulting to 38 °C and 50 mm.
+- Open-Meteo requires no key for eligible non-commercial use. Check its usage terms before commercial deployment.
+- Existing marketplace configuration remains as documented in docs/marketplace-api.md.
+
+History is shared by everyone using the same instance. Only selected result fields are stored, without uploaded images or location inputs. The SQLite history table has id, kind, result JSON text and created_at columns. It is created on first access. Render free instances have ephemeral storage, so history can disappear after restarts. Configure durable storage or a suitable database before relying on retention.
+
+### Additional API routes
+
+| Method | Route | Input and result |
+| --- | --- | --- |
+| POST | /api/soil/recommend | JSON soil_type, ph, nitrogen, phosphorus, potassium and optional rainfall_mm, temperature_c, location. Returns three rule-based rankings. Nutrients use mg/kg. |
+| GET | /api/weather/forecast | location query. Returns current conditions, seven daily forecasts and indicative alerts. |
+| GET | /api/crop-calendar | crop, location, planting_date and optional duration in days. Returns approximate stages. |
+| GET | /api/market/trends | crop and optional state, district, market. Compares available published observations by market and variety. |
+| GET | /api/dashboard/summary | Recent shared local results and availability. |
+| POST | /api/disease/segment | Multipart file. Returns proposed leaf and discoloration masks for manual review when possible. |
+| POST | /api/disease/severity | Multipart leaf_mask and affected_mask PNGs. Returns affected area percentage and illustrative category. |
+| POST | /api/disease/explain | Multipart file. Returns an occlusion sensitivity overlay from the existing LiteRT classifier. |
+
+Existing disease, yield, market price, marketplace and shop routes remain available. See /docs for request schemas.
+
+### Interpretation and limitations
+
+The disease classifier supports its saved PlantVillage classes. Its softmax score is not disease severity. Color proposals can include shadows, soil and natural discoloration. Correct the masks manually before calculating area. Severity categories are illustrative and lack field validation. The explanation uses occlusion sensitivity because the deployed LiteRT interpreter does not expose the gradients needed for Grad-CAM. Red indicates a score decrease when a region is obscured.
+
+Soil rankings use indicative pH and soil-type ranges, with optional seasonal rainfall. Nutrient and temperature inputs are scored only when locally calibrated ranges are supplied. The ranking is not a trained model. Calendar dates use generic durations and should be adjusted for cultivar and local conditions. Fertilizer quantities require local soil testing and extension advice.
+
+Published market data may contain too few dates for a trend. Price changes cannot establish demand without volume data. Selling comparisons exclude transport costs and profit. Weather alerts are planning suggestions and are not official warnings. Location search uses the first geocoding match, so check the returned country.
+
+Useful references include [Open-Meteo forecast documentation](https://open-meteo.com/en/docs), [geocoding documentation](https://open-meteo.com/en/docs/geocoding-api), [FAO crop calendar](https://cropcalendar.apps.fao.org/) and [FAO crop water needs guidance](https://www.fao.org/4/s2022e/s2022e02.htm). The demonstration soil ranges and stage offsets are not locally validated agronomic recommendations.
+
+### Optional local crop profiles
+
+Set AGRI_CROP_PROFILE_PATH to a JSON file keyed by supported crop names. Each crop entry must include a source citation and may include nitrogen, phosphorus, potassium and temperature_c ranges as two-number arrays. Nutrient ranges use mg/kg and temperature uses °C. Obtain ranges from local agronomic guidance for the relevant soil test method. No nutrient targets are supplied by default.
+
+### Verification and deployment
+
+From backend, run `python -m unittest discover -s tests` after installing the validator and test dependency httpx. From frontend, run `npm test` and `npm run build`. The new tests include mask calculations, segmentation proposals, real classifier occlusion, soil history, calendar, weather fixtures and market comparisons.
+
+Render uses the existing Dockerfile and render.yaml. The Docker build installs inference dependencies, downloads the verified leaf validator and builds the frontend. Configure the optional provider keys in Render environment settings. The existing readiness endpoint requires both models and the leaf validator. No deployment was performed for this extension.
+
+See docs/functional-audit.md and docs/semester8-verification.md for findings, feature status and verification limits.
+
+### Phase 2 quality review
+
+See docs/phase2-quality-report.md for functional findings, test results, remaining limitations and manual verification steps. Partial local crop profile coverage is advisory. Local nutrient dimensions affect ranking only when every compared crop has a range.
+
+Final functional checks and the remaining external requirements are recorded in docs/phase2-quality-report.md.
+
+## Verified local setup
+
+From the repository root, create a Python 3.12 virtual environment and install the test requirements.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-test.txt
+Set-Location frontend
+npm ci
+npm test
+npm run build
+Set-Location ..
+python scripts/download_validation_fixtures.py
+$env:AGRIVISION_NEGATIVE_FIXTURES = Join-Path $env:TEMP 'agrivision-validation'
+Set-Location backend
+..\.venv\Scripts\python.exe -m unittest discover -s tests -v
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Run `npm run dev` in a separate terminal from `frontend` for the development interface. The Vite proxy forwards API requests to port 8000. For the combined production image, use the Dockerfile and its configured health endpoint `/api/ready`.
+
+Optional provider credentials belong in server-side environment variables. Government market prices require `DATA_GOV_IN_API_KEY`, mapped shops require `GEOAPIFY_API_KEY`, and the optional assistant requires `OPENAI_API_KEY` and `OPENAI_MODEL`. Never commit their values.

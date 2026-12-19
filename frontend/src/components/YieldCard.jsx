@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import ResultBox from './ResultBox';
 import { useI18n } from '../i18n/I18nContext';
+import { translate } from '../i18n/farmTranslations';
+import { apiErrorText, readJsonResponse } from '../utils/apiResponse';
+import { yieldCropLabel, yieldCountryLabel } from '../i18n/yieldLabels';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 
 export default function YieldCard({ modelStatus, options }) {
-  const { t, locale } = useI18n();
+  const { t, locale, language } = useI18n();
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -33,7 +36,7 @@ export default function YieldCard({ modelStatus, options }) {
         method: 'POST',
         body: new FormData(event.currentTarget),
       });
-      const data = await response.json();
+      const data = await readJsonResponse(response);
       if (data?.status === 'not_trained') {
         setResult(data);
       } else if (!response.ok || data?.status !== 'ok') {
@@ -42,7 +45,7 @@ export default function YieldCard({ modelStatus, options }) {
         setResult(data);
       }
     } catch (requestError) {
-      setError(requestError.message || 'The yield model could not produce a prediction.');
+      setError(apiErrorText(requestError, language, 'apiUnavailable'));
     } finally {
       setLoading(false);
     }
@@ -107,7 +110,7 @@ export default function YieldCard({ modelStatus, options }) {
                   disabled={!options}
                 >
                   {options?.countries?.map((country) => (
-                    <option key={country} value={country}>{country}</option>
+                    <option key={country} value={country}>{yieldCountryLabel(country,language)}</option>
                   ))}
                 </select>
               </div>
@@ -123,7 +126,7 @@ export default function YieldCard({ modelStatus, options }) {
                   disabled={!options}
                 >
                   {options?.crops?.map((crop) => (
-                    <option key={crop} value={crop}>{crop}</option>
+                    <option key={crop} value={crop}>{yieldCropLabel(crop,language)}</option>
                   ))}
                 </select>
               </div>
@@ -161,6 +164,7 @@ export default function YieldCard({ modelStatus, options }) {
         <div className="workbench-result" aria-live="polite">
           {result ? (
             <ResultBox title={t('yield.result')}>
+              {result.history_saved === false && <p className="warning-banner">{translate('historyNotSaved',language)}</p>}
               {result.expected_yield_kg_per_hectare != null ? (
                 <>
                   <div className="yield-display">
@@ -171,7 +175,7 @@ export default function YieldCard({ modelStatus, options }) {
                   </div>
                   <div className="result-row">
                     <span className="result-label">{t('yield.locationCrop')}</span>
-                    <span className="result-value">{result.country} · {result.crop} · {result.year}</span>
+                    <span className="result-value">{yieldCountryLabel(result.country,language)} · {yieldCropLabel(result.crop,language)} · {result.year}</span>
                   </div>
                   {isExperimental && (
                     <p className="warning-banner" role="status">
@@ -180,7 +184,7 @@ export default function YieldCard({ modelStatus, options }) {
                   )}
                   <details className="disclosure">
                     <summary>{t('yield.details')}</summary>
-                    <p>{result.warning || t('yield.historicalWarning')}</p>
+                    <p>{language === 'en' ? result.warning || t('yield.historicalWarning') : translate('historicalYield',language)}</p>
                     <div className="result-row">
                       <span className="result-label">{t('disease.modelId')}</span>
                       <span className="result-value">{result.model_id}</span>

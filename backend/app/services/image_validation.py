@@ -46,10 +46,10 @@ def validator_available() -> bool:
 def _pixels(image):
     image = ImageOps.exif_transpose(image).convert('RGB')
     width, height = image.size
-    scale = 224 / min(width, height)
-    image = image.resize((int(width * scale), int(height * scale)), Image.Resampling.BICUBIC)
-    left, top = (image.width - 224) // 2, (image.height - 224) // 2
-    image = image.crop((left, top, left + 224, top + 224))
+    # Crop before resizing so very narrow images cannot allocate an enormous buffer.
+    side = min(width, height)
+    left, top = (width - side) // 2, (height - side) // 2
+    image = image.crop((left, top, left + side, top + side)).resize((224, 224), Image.Resampling.BICUBIC)
     pixels = np.asarray(image, dtype=np.float32) / 255
     pixels = (pixels - np.array([.48145466, .4578275, .40821073], dtype=np.float32)) / np.array([.26862954, .26130258, .27577711], dtype=np.float32)
     return pixels.transpose(2, 0, 1)[None].copy()

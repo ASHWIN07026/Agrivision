@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import logging
 import math
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import time
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, File, Form, Query, UploadFile
+from fastapi import FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,7 +32,46 @@ from app.api.marketplace import router as marketplace_router
 from app.services.shop_provider import router as shop_router
 from app.services.yield_year_policy import year_policy, estimate_context
 
+from app.services.agricultural_intelligence import router as intelligence_router
+from app.api.plant_assistant import router as assistant_router
+from app.api.severity import router as severity_router
+from app.api.explanation import router as explanation_router
+from app.api.segmentation import router as segmentation_router
+from app.services.local_history import record_result, recent_results
+from app.services.market_analysis import analyze_market
+
 app = FastAPI(title="AgriVision API")
+logger = logging.getLogger(__name__)
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    # Avoid logging exception text, which can contain provider credentials.
+    logger.error("Unhandled request error (%s)", type(exc).__name__)
+    return JSONResponse(status_code=500, content={
+        "status": "error", "code": "internal_error",
+        "message": "The service could not complete the request. Please try again.",
+    })
+
+app.include_router(intelligence_router)
+app.include_router(assistant_router)
+app.include_router(severity_router)
+app.include_router(explanation_router)
+app.include_router(segmentation_router)
+
+@app.get("/api/dashboard/summary")
+def dashboard_summary():
+    return recent_results()
+
+@app.get("/api/market/trends")
+def market_trends(crop: str = Query(..., min_length=1, max_length=50),
+                  state: str | None = Query(None, max_length=100),
+                  district: str | None = Query(None, max_length=100),
+                  market: str | None = Query(None, max_length=100)):
+    try:
+        return analyze_market(crop, state, district, market)
+    except MarketProviderError as exc:
+        return JSONResponse(status_code=exc.status_code, content={"status": "error", "code": exc.code, "message": exc.message})
+
 app.include_router(marketplace_router)
 app.include_router(shop_router)
 app.add_middleware(
@@ -197,7 +237,7 @@ async def predict_disease(file: UploadFile = File(...), crop: str = Form("auto")
                 "message": "The result does not match the selected crop. Choose the crop shown in the image and try again.",
             },
         )
-    return {
+    result = {
         "status": "ok",
         "disease": disease,
         "crop": predicted_crop,
@@ -208,6 +248,8 @@ async def predict_disease(file: UploadFile = File(...), crop: str = Form("auto")
         "guidance": "This classifier returns a PlantVillage label, not a treatment prescription. Confirm diagnosis with a local agricultural extension service.",
     }
 
+    result["history_saved"] = record_result("disease", {"disease": disease, "confidence": confidence})
+    return result
 
 @app.post("/api/yield/predict")
 def predict_yield(
@@ -249,7 +291,7 @@ def predict_yield(
     inference_ms = (time.perf_counter() - start) * 1000.0
     if not math.isfinite(prediction):
         return JSONResponse(status_code=500, content={"status": "error", "message": "Yield model returned a non-finite result."})
-    return {
+    result = {
         "status": "ok",
         "country": country,
         "crop": crop,
@@ -261,6 +303,8 @@ def predict_yield(
         **estimate_context(metadata, year),
     }
 
+    result["history_saved"] = record_result("yield", {key: result[key] for key in ("country", "crop", "year", "expected_yield_kg_per_hectare", "units")})
+    return result
 
 @app.get("/api/market/price")
 def market_price(

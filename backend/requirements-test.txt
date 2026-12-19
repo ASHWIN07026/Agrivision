@@ -1,0 +1,2 @@
+-r requirements-deploy.txt
+httpx2==2.18.1

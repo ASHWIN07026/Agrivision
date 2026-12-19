@@ -36,3 +36,14 @@ test.each(['account', 'history', 'login', 'signup'])('old %s links open the dash
   expect(host.querySelector('#panel-account')).toBeNull();
   expect(host.querySelector('#panel-history')).toBeNull();
 });
+
+test('farm guidance switches language and shows local advice', async () => {
+  await render();
+  const language = host.querySelector('select[aria-label], #language-select') || [...host.querySelectorAll('select')].find(s => [...s.options].some(o => o.value === 'ta'));
+  await act(async () => { language.value='ta'; language.dispatchEvent(new Event('change',{bubbles:true})); });
+  const section = host.querySelector('[aria-labelledby="plant-assistant-title"]');
+  expect(section.textContent).toContain('பயிர் வழிகாட்டி உதவியாளர்');
+  await act(async () => section.querySelector('button').click());
+  expect(section.querySelector('.result-box').textContent).toContain('இலை');
+  expect(fetchMock.mock.calls.every(([url]) => !String(url).endsWith('/assistant/chat'))).toBe(true);
+});

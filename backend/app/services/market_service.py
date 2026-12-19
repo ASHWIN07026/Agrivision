@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import json
 import logging
 import math
@@ -117,6 +117,7 @@ def get_market_price(
     market: str | None = None,
     observed_date: str | None = None,
     region: str | None = None,
+    limit: int = 10,
 ) -> dict:
     """Return recent official records; provider credentials never leave the backend."""
     commodity = COMMODITIES.get(crop.strip().lower())
@@ -169,7 +170,8 @@ def get_market_price(
         headers={"Accept": "application/json", "User-Agent": "AgriVision/1.0"},
     )
     try:
-        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        # The request uses the fixed HTTPS API_URL.
+        with urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:  # nosec B310
             payload_bytes = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as exc:
         if exc.code == 429:
@@ -223,8 +225,15 @@ def get_market_price(
         if isinstance(source_record, dict)
         if (formatted := _format_record(source_record)) is not None
     ]
+    # Do not display unrelated observations if the provider ignores a filter.
+    filters = {'commodity': commodity, 'state': state, 'district': district, 'market': market}
+    records = [record for record in records
+               if all(not value or record[field].casefold() == value.strip().casefold()
+                      for field, value in filters.items())
+               and (not date_filter or _record_date_key(record) == date.fromisoformat(observed_date))]
     records.sort(key=_record_date_key, reverse=True)
-    records = records[:10]
+    records = records[:max(1, min(limit, 100))]
+    retrieved_at = datetime.now(timezone.utc).isoformat()
 
     if not records:
         return {
@@ -234,6 +243,7 @@ def get_market_price(
             "commodity": commodity,
             "records": [],
             "source": SOURCE_NAME,
+            "source_url": SOURCE_URL, "retrieved_at": retrieved_at,
             "freshness": "Published mandi observations; check their dates; not real-time.",
         }
 
@@ -243,5 +253,6 @@ def get_market_price(
         "commodity": commodity,
         "records": records,
         "source": SOURCE_NAME,
+        "source_url": SOURCE_URL, "retrieved_at": retrieved_at,
         "freshness": "Published mandi observations; check their dates; not real-time.",
     }

@@ -1,8 +1,9 @@
 import LanguageSelect from './LanguageSelect';
 import { useI18n } from '../i18n/I18nContext';
+import { translate } from '../i18n/farmTranslations';
 
-export default function Header({ modelStatus, apiError }) {
-  const { t } = useI18n();
+export default function Header({ modelStatus, apiError, onRetry }) {
+  const { t, language } = useI18n();
   const diseaseReady = modelStatus?.disease_model_available;
   const yieldReady = modelStatus?.yield_model_available;
   const shopsConfigured = modelStatus?.shop_provider_configured === true;
@@ -27,7 +28,10 @@ export default function Header({ modelStatus, apiError }) {
           {t('status.nearbyShops')}: {shopsConfigured ? t('status.shopConfigured') : t('status.marketUnavailable')}
         </span>
       </div>
-      {apiError && <p className="error-msg" role="alert">{apiError}</p>}
+      {apiError && <div className="error-msg" role="alert">
+        <p>{translate('apiUnavailable', language)}</p>
+        <button type="button" className="btn btn-secondary" onClick={onRetry}>{translate('retry', language)}</button>
+      </div>}
     </header>
   );
 }

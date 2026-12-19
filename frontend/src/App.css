@@ -182,3 +182,29 @@
     border-right-color: var(--border);
   }
 }
+
+/* Keep existing cards and navigation usable on narrow screens. */
+.module-card .form-grid > *,
+.module-card .workbench-grid > *,
+.module-card .form-group,
+.market-panel .form-group {
+  min-width: 0;
+}
+.module-card textarea {
+  max-width: 100%;
+  resize: vertical;
+}
+@media (max-width: 600px) {
+  .module-card .btn, .market-panel .btn {
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .module-card .form-control, .market-panel .form-control {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  .module-card .result-box, .market-panel .market-record {
+    overflow-wrap: anywhere;
+  }
+}
