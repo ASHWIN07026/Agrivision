@@ -175,24 +175,27 @@ def get_market_price(
             payload_bytes = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as exc:
         if exc.code == 429:
+            category = "rate_limited"
             code, message = (
                 "market_api_rate_limited",
                 "The official market-data service is rate limiting requests. Try again later.",
             )
             status_code = 503
         elif exc.code in (401, 403):
+            category = "authentication_or_permission"
             code, message = (
                 "market_api_authentication_failed",
                 f"The official market-data service rejected {API_KEY_ENV}. Verify its key and resource access.",
             )
             status_code = 503
         else:
+            category = "upstream_http_error"
             code, message = (
                 "market_api_unavailable",
                 "The official market-data service could not complete the request.",
             )
             status_code = 503
-        logger.warning("Market provider returned HTTP %s.", exc.code)
+        logger.warning("Market provider failure: upstream_http_status=%s category=%s.", exc.code, category)
         raise MarketProviderError(status_code, code, message) from exc
     except (TimeoutError, URLError) as exc:
         logger.warning("Market provider connection failed.")
@@ -213,8 +216,42 @@ def get_market_price(
             502, "market_api_invalid_response", "The market-data service returned an invalid response."
         ) from exc
 
+    # The provider can return an error envelope with HTTP 200. Never pass its
+    # raw message through: it may contain request details.
+    if isinstance(payload, dict) and (
+        payload.get("error") or str(payload.get("status", "")).lower() in ("error", "failed", "failure")
+        or (not isinstance(payload.get("records"), list) and any(
+            term in str(payload.get("message", "")).lower()
+            for term in (
+                "rate limit", "too many requests", "quota", "unauthorized",
+                "authentication", "authorization", "api key", "api-key", "apikey",
+            )
+        ))
+    ):
+        error_field = payload.get("error")
+        message = (
+            error_field if isinstance(error_field, str) and error_field.strip()
+            else str(payload.get("message", ""))
+        ).lower()
+        if any(term in message for term in ("rate limit", "too many requests", "quota")):
+            logger.warning("Market provider failure: upstream_http_status=200 category=rate_limited_envelope.")
+            raise MarketProviderError(
+                503, "market_api_rate_limited", "The official market-data service is rate limiting requests. Try again later.",
+            )
+        if any(term in message for term in ("api key", "api-key", "apikey", "unauthorized", "authentication", "authorization")):
+            logger.warning("Market provider failure: upstream_http_status=200 category=authentication_envelope.")
+            raise MarketProviderError(
+                503, "market_api_authentication_failed",
+                "The official market-data service rejected the key. Verify DATA_GOV_IN_API_KEY and resource access.",
+            )
+        logger.warning("Market provider failure: upstream_http_status=200 category=provider_error_envelope.")
+        raise MarketProviderError(
+            503, "market_api_unavailable", "The official market-data service could not complete the request.",
+        )
+
     source_records = payload.get("records") if isinstance(payload, dict) else None
     if not isinstance(source_records, list):
+        logger.warning("Market provider failure: upstream_http_status=200 category=invalid_response_missing_records.")
         raise MarketProviderError(
             502, "market_api_invalid_response", "The market-data service response has no records list."
         )
@@ -236,6 +273,7 @@ def get_market_price(
     retrieved_at = datetime.now(timezone.utc).isoformat()
 
     if not records:
+        logger.info("Market provider result: upstream_http_status=200 category=empty_or_unmatched_records.")
         return {
             "status": "not_found",
             "message": "No matching published market-price records were returned for these filters.",

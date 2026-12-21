@@ -6,10 +6,12 @@ import MarketCard from './MarketCard';
 import SourceNote from './SourceNote';
 import { formatCategory } from './DiseaseCard';
 import { readJsonResponse } from '../utils/apiResponse';
+import { marketErrorMessage } from '../utils/marketErrors';
 
 const BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 function localDate() { const d=new Date(); return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'); }
 const crops = ['Rice','Wheat','Maize','Potato','Tomato','Onion'];
+const marketCrops = ['Tomato','Potato','Pepper','Rice','Wheat','Onion'];
 const helpKeys = ['prepHelp','sowHelp','germHelp','nutritionHelp','growthHelp','flowerHelp','harvestHelp'];
 const stageKeys = ['prep','sow','germ','nutrition','growth','flower','harvest'];
 const cropKey = x => ({Rice:'rice',Wheat:'wheat',Maize:'maize',Potato:'potato',Tomato:'tomato',Onion:'onion',Pepper:'pepper'})[x] || x.toLowerCase();
@@ -21,17 +23,17 @@ async function request(path, options) {
   if (!response.ok) throw new Error(data.code || 'service_unavailable');
   return data;
 }
-function Tool({ title, children, onSubmit, render, f }) {
-  const [result,setResult] = useState(null), [error,setError] = useState(false), [busy,setBusy] = useState(false);
+function Tool({ title, children, onSubmit, render, f, language }) {
+  const [result,setResult] = useState(null), [error,setError] = useState(''), [busy,setBusy] = useState(false);
   async function submit(e) {
     e.preventDefault(); const form = new FormData(e.currentTarget);
-    setBusy(true); setError(false); setResult(null);
-    try { setResult(await onSubmit(form)); } catch { setError(true); } finally { setBusy(false); }
+    setBusy(true); setError(''); setResult(null);
+    try { setResult(await onSubmit(form)); } catch (err) { setError(marketErrorMessage(err?.message, language) || f('unavailable')); } finally { setBusy(false); }
   }
   return <section className="card module-card"><h2 className="card-title">{title}</h2>
     <form onSubmit={submit}><div className="form-grid">{children}</div>
       <button className="btn btn-primary" disabled={busy}>{f(busy?'loading':'results')}</button></form>
-    {error && <p role="alert">{f('unavailable')}</p>}
+    {error && <p role="alert">{error}</p>}
     <div aria-live="polite">{result && render(result)}</div></section>;
 }
 function Field({ name,label,type='text',...props }) {
@@ -51,6 +53,7 @@ export default function FarmIntelligence({modelStatus}) {
   }
   useEffect(()=>{refresh();},[]);
   const select = <label className="form-group">{f('crop')}<select className="form-control" name="crop">{crops.map(c=><option key={c} value={c}>{cropName(c)}</option>)}</select></label>;
+  const marketSelect = <label className="form-group">{f('crop')}<select className="form-control" name="crop">{marketCrops.map(c=><option key={c} value={c}>{cropName(c)}</option>)}</select></label>;
   return <>
     <section className="card module-card"><h2 className="card-title">{f('activity')}</h2>
       <button className="btn btn-secondary" onClick={refresh}>{f('refresh')}</button>
@@ -91,12 +94,13 @@ export default function FarmIntelligence({modelStatus}) {
       <Field name="duration" label={f('duration')+' · '+f('optional')} type="number" min="30" max="365"/>
     </Tool>
     <MarketCard modelStatus={modelStatus}/>
-    <Tool f={f} title={f('market')} onSubmit={v=>{const p=new URLSearchParams(v); if(!p.get('state')) p.delete('state'); return request('/api/market/trends?'+p);}}
+    <Tool f={f} language={language} title={f('market')} onSubmit={v=>{const p=new URLSearchParams(v); if(!p.get('state')) p.delete('state'); if(!p.get('district')) p.delete('district'); return request('/api/market/trends?'+p);}}
       render={r=><div className="result-box">{!r.comparisons?.length && <p>{f('empty')}</p>}
         {r.comparisons?.map((x,i)=><p key={i}>{x.market}, {x.state} · {new Intl.NumberFormat(locale,{style:'currency',currency:'INR'}).format(x.latest.modal_price)} / quintal · {x.latest.arrival_date} · {f(x.trend)}
           {x.change_inr_per_quintal != null && <> · {f('change')}: {new Intl.NumberFormat(locale,{style:'currency',currency:'INR'}).format(x.change_inr_per_quintal)}</>}</p>)}
         <p>{f('marketNote')}</p><SourceNote source={r.source} url={r.source_url} timestamp={r.retrieved_at}/></div>}>
-      {select}<Field name="state" label={f('location')+' · '+f('optional')} maxLength={100}/>
+      {marketSelect}<Field name="state" label={t('market.state')} maxLength={100} placeholder={t('market.statePlaceholder')}/>
+      <Field name="district" label={t('market.district')} maxLength={100} placeholder={t('market.districtPlaceholder')}/>
     </Tool>
   </>;
 }

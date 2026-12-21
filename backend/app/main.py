@@ -9,6 +9,10 @@ import os
 from pathlib import Path
 import time
 
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, File, Form, Query, Request, UploadFile

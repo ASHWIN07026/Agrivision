@@ -5,6 +5,7 @@ import SourceNote from './SourceNote';
 import { plantNames } from '../i18n/plantNames';
 import { languages } from '../i18n/farmTranslations';
 import { apiErrorText, readJsonResponse } from '../utils/apiResponse';
+import { marketErrorMessage } from '../utils/marketErrors';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
 const CROP_OPTIONS = ['Tomato', 'Potato', 'Pepper', 'Rice', 'Wheat', 'Onion'];
@@ -15,6 +16,7 @@ export default function MarketCard({ modelStatus }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const marketConfigured = modelStatus?.market_api_configured === true;
+  const configurationKnown = typeof modelStatus?.market_api_configured === 'boolean';
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -32,7 +34,10 @@ export default function MarketCard({ modelStatus }) {
       }
       const response = await fetch(`${API_BASE}/api/market/price?${query}`);
       const data = await readJsonResponse(response);
-      if (!response.ok) throw new Error(data?.message || `Market request failed (${response.status}).`);
+      if (!response.ok) {
+        setError(marketErrorMessage(data.code, language) || t('market.error'));
+        return;
+      }
       setResult(data);
     } catch (requestError) {
       setError(apiErrorText(requestError, language, 'apiUnavailable'));
@@ -49,10 +54,10 @@ export default function MarketCard({ modelStatus }) {
           <p className="card-subtitle">{t('market.subtitle')}</p>
         </div>
         <span className={`status-pill ${marketConfigured ? 'status-ready' : 'status-pending'}`} role="status">
-          {marketConfigured ? t('market.providerConfigured') : t('status.marketUnavailable')}
+          {marketConfigured ? t('market.providerConfigured') : configurationKnown ? t('status.marketUnavailable') : t('status.apiUnavailable')}
         </span>
       </div>
-      {!marketConfigured && (
+      {configurationKnown && !marketConfigured && (
         <p className="market-unavailable">
           {t('market.unavailable', { key: 'DATA_GOV_IN_API_KEY' })}
         </p>
