@@ -19,7 +19,6 @@ export default function PlantAssistant() {
   const [symptom,setSymptom] = useState('spots');
   const [answer,setAnswer] = useState(null);
   const [error,setError] = useState('');
-  const [listening,setListening] = useState(null);
   const [speaking,setSpeaking] = useState(null);
   const [configured,setConfigured] = useState(null);
   const [configurationReason,setConfigurationReason] = useState('');
@@ -29,8 +28,6 @@ export default function PlantAssistant() {
   const [consent,setConsent] = useState(false);
   const [messages,setMessages] = useState([]);
   const [sending,setSending] = useState(false);
-  const recognition = useRef(null);
-  const speechTimer = useRef(null);
   const utterance = useRef(null);
   const pending = useRef(null);
 
@@ -55,66 +52,15 @@ export default function PlantAssistant() {
   useEffect(() => {
     pending.current?.abort(); setSending(false);
     setAnswer(null); setError(''); setMessages([]); setQuestion(''); setConsent(false);
-    clearTimeout(speechTimer.current);
-    const r = recognition.current; recognition.current = null; r?.abort(); setListening(null);
     utterance.current = null; window.speechSynthesis?.cancel(); setSpeaking(null);
   }, [language]);
   useEffect(() => () => {
-    clearTimeout(speechTimer.current);
-    const r = recognition.current; recognition.current = null; r?.abort();
     pending.current?.abort();
     utterance.current = null; window.speechSynthesis?.cancel();
   }, []);
 
   function show(s = symptom, p = plant) {
     setAnswer({plant:p, symptom:s}); setError('');
-  }
-  function stopListening() {
-    const r = recognition.current;
-    if (!r) return;
-    clearTimeout(speechTimer.current);
-    try { r.stop(); } catch { recognition.current = null; r.abort(); setListening(null); }
-  }
-  function listen(mode) {
-    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!Recognition) { setError(msg('speechUnavailable')); return; }
-    if (window.isSecureContext === false) { setError(msg('speechUnavailable')); return; }
-    clearTimeout(speechTimer.current);
-    const old = recognition.current; recognition.current = null; old?.abort();
-    let r;
-    try { r = new Recognition(); } catch { setError(msg('speechUnavailable')); return; }
-    recognition.current = r;
-    r.lang = speechLocales[language] || 'en-IN'; r.interimResults = false; r.continuous = false;
-    setError(''); setListening(mode);
-    r.onend = () => { if (recognition.current === r) { clearTimeout(speechTimer.current); recognition.current = null; setListening(null); } };
-    r.onerror = e => {
-      if (recognition.current !== r) return;
-      clearTimeout(speechTimer.current);
-      recognition.current = null;
-      const key = ({'not-allowed':'permission', 'service-not-allowed':'speechUnavailable',
-        'audio-capture':'audioCapture', network:'speechNetwork', 'language-not-supported':'speechLanguage'})[e.error] || 'speechError';
-      setError(msg(key));
-      setListening(null);
-    };
-    r.onresult = e => {
-      if (recognition.current !== r) return;
-      const transcript = Array.from(e.results || []).map(result => result[0]?.transcript || '').join(' ').trim();
-      if (!transcript) { setError(msg('speechError')); return; }
-      const text = transcript.toLocaleLowerCase();
-      const p = Object.keys(plantNames).find(k => plantNames[k].some(v => text.includes(v.toLocaleLowerCase())) || text.includes(k));
-      const s = symptoms.find(k => text.includes(k) || languages.some(l => translate(k,l).toLocaleLowerCase().split(' ').some(w => w.length > 2 && text.includes(w))));
-      if (!p && !s) { setError(msg('speechError')); return; }
-      if (p) setPlant(p); if (s) setSymptom(s);
-      show(s || symptom, p || plant);
-    };
-    speechTimer.current = setTimeout(() => {
-      if (recognition.current !== r) return;
-      recognition.current = null; r.abort(); setListening(null); setError(msg('speechError'));
-    }, 20000);
-    try { r.start(); } catch (startError) {
-      clearTimeout(speechTimer.current); recognition.current = null; setListening(null);
-      setError(msg(startError?.name === 'NotAllowedError' ? 'permission' : 'speechUnavailable'));
-    }
   }
   function stopSpeaking() {
     utterance.current = null; window.speechSynthesis?.cancel(); setSpeaking(null);
@@ -177,11 +123,6 @@ export default function PlantAssistant() {
     }
     finally { clearTimeout(timer); if (pending.current === controller) { pending.current = null; setSending(false); } }
   }
-  function micButton(mode) {
-    return listening === mode
-      ? <button type="button" className="btn btn-secondary" onClick={stopListening}>{msg('stop')}</button>
-      : <button type="button" className="btn btn-secondary" disabled={!!listening || sending} onClick={() => listen(mode)}>{f('voiceGuide')}</button>;
-  }
   function speakerButton(text, id) {
     return <button type="button" className="btn btn-secondary" onClick={() => speaking === id ? stopSpeaking() : speak(text, id)}>
       {speaking === id ? msg('stop') : f('speak')}</button>;
@@ -197,8 +138,7 @@ export default function PlantAssistant() {
         {symptoms.map(s => <option key={s} value={s}>{f(s)}</option>)}
       </select></label>
     </div>
-    <p><button className="btn btn-primary" onClick={() => show()}>{f('guidance')}</button>{' '}{micButton('guide')}</p>
-    <p className="result-note">{f('voiceNote')}</p>
+    <p><button className="btn btn-primary" onClick={() => show()}>{f('guidance')}</button></p>
     {error && <p role="alert">{error}</p>}
     {answer && <div className="result-box" aria-live="polite"><h3>{plantNames[answer.plant][index]} · {f(answer.symptom)}</h3>
       <p>{f(advice[symptoms.indexOf(answer.symptom)])}</p>

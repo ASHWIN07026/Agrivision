@@ -155,7 +155,6 @@ class MarketServiceTests(unittest.TestCase):
                     with self.assertRaises(MarketProviderError):
                         get_market_price('Tomato')
 
-
     def test_http_200_provider_errors_are_classified_without_raw_messages(self):
         cases = [
             ("Invalid API key private-value", "market_api_authentication_failed"),
@@ -208,3 +207,4 @@ class MarketServiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

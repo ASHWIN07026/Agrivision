@@ -5,23 +5,19 @@ import { test, expect, vi } from 'vitest';
 import PlantAssistant from '../src/components/PlantAssistant';
 import { I18nProvider } from '../src/i18n/I18nContext';
 
-test('voice selection and read aloud use the selected language', async () => {
+test('selector guidance and read aloud use the selected language without microphone speech input', async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   const host=document.createElement('div'); document.body.append(host); const root=createRoot(host);
-  let recognition;
-  class Recognition { constructor(){recognition=this;} start() { this.onstart?.(); } abort() {} }
   class Utterance { constructor(text){this.text=text;} }
   const speak=vi.fn(), cancel=vi.fn();
-  vi.stubGlobal('SpeechRecognition',Recognition);
   vi.stubGlobal('SpeechSynthesisUtterance',Utterance);
   vi.stubGlobal('speechSynthesis',{speak,cancel,getVoices:()=>[{lang:'en-IN'}]});
   vi.stubGlobal('fetch',vi.fn(async()=>({ok:true,json:async()=>({configured:false})})));
   try {
     await act(async()=>root.render(<I18nProvider><PlantAssistant/></I18nProvider>));
     const buttons=()=>[...host.querySelectorAll('button')];
-    await act(async()=>buttons().find(b=>b.textContent==='Speak a crop or symptom').click());
-    expect(recognition.lang).toBe('en-IN');
-    await act(async()=>{recognition.onresult({results:[[{transcript:'Tomato leaf spots'}]]}); recognition.onend();});
+    expect(buttons().some(b=>b.textContent.includes('Speak'))).toBe(false);
+    await act(async()=>buttons().find(b=>b.textContent==='Show guidance').click());
     expect(host.querySelector('.result-box').textContent).toContain('Leaf spots');
     await act(async()=>buttons().find(b=>b.textContent==='Read aloud').click());
     expect(speak).toHaveBeenCalledOnce();
@@ -49,17 +45,6 @@ async function mount(fetcher, language = 'en') {
   };
 }
 const response = data => ({ok:true, json:async () => data});
-function recognitionStub() {
-  let current;
-  class Recognition {
-    constructor() { current = this; }
-    start() {}
-    stop() { this.onend?.(); }
-    abort() {}
-  }
-  vi.stubGlobal('SpeechRecognition', Recognition);
-  return () => current;
-}
 async function typeQuestion(element, value) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(element, value);
@@ -81,8 +66,8 @@ test('typed Ask AI requires consent, displays and speaks the answer, and has no 
     expect(form.querySelector('button[type="button"]')).toBeNull();
     expect(form.textContent).not.toContain('Speak a question');
     expect(form.textContent).not.toContain('கேள்வியைப் பேசுங்கள்');
-    const input = form.querySelector('textarea');
-    await typeQuestion(input, 'இலை ஏன் மஞ்சளாகிறது? Check moisture?');
+  const input = form.querySelector('textarea');
+  await typeQuestion(input, 'இலை ஏன் மஞ்சளாகிறது? Check moisture?');
     expect(form.querySelector('button').disabled).toBe(true);
     await ui.click(form.querySelector('input[type="checkbox"]'));
     await act(async () => form.dispatchEvent(new Event('submit', {bubbles:true, cancelable:true})));
@@ -102,21 +87,6 @@ test('typed Ask AI requires consent, displays and speaks the answer, and has no 
     await ui.click(speakButton);
     expect(speak).toHaveBeenCalledTimes(2);
     expect(form.querySelector('input[type="checkbox"]').checked).toBe(false);
-  } finally { await ui.close(); }
-});
-
-test('permission denial and unsupported recognition are reported without sending', async () => {
-  const recognition = recognitionStub();
-  const ui = await mount(vi.fn(async () => response({configured:false})));
-  try {
-    await ui.click(ui.button('Speak a crop or symptom'));
-    await act(async () => recognition().onerror({error:'not-allowed'}));
-    expect(ui.host.querySelector('[role="alert"]').textContent).toContain('permission');
-    vi.stubGlobal('SpeechRecognition', undefined);
-    vi.stubGlobal('webkitSpeechRecognition', undefined);
-    await ui.click(ui.button('Speak a crop or symptom'));
-    expect(ui.host.querySelector('[role="alert"]').textContent).toContain('unavailable');
-    expect(ui.host.querySelector('form')).toBeNull();
   } finally { await ui.close(); }
 });
 
@@ -199,24 +169,6 @@ test('backend connection failures are distinguished from provider failures', asy
   } finally { await ui.close(); }
 });
 
-test('recognition can stop and empty or failed speech is not sent', async () => {
-  const recognition = recognitionStub();
-  const fetcher = vi.fn(async () => response({configured:true}));
-  const ui = await mount(fetcher);
-  try {
-    const form = ui.host.querySelector('form');
-    await ui.click(ui.button('Speak a crop or symptom'));
-    await ui.click([...ui.host.querySelectorAll('button')].find(b => b.textContent === 'Stop'));
-    expect(recognition().onend).toBeDefined();
-    await ui.click(ui.button('Speak a crop or symptom'));
-    await act(async () => recognition().onresult({results:[[{transcript:'  '}]]}));
-    expect(ui.host.querySelector('[role="alert"]').textContent).toContain('not recognized');
-    await act(async () => recognition().onerror({error:'network'}));
-    expect(form.querySelector('textarea').value).toBe('');
-    expect(fetcher).toHaveBeenCalledTimes(1);
-  } finally { await ui.close(); }
-});
-
 test('editing a consented question requires consent again', async () => {
   const fetcher = vi.fn(async () => response({configured:true}));
   const ui = await mount(fetcher);
@@ -268,17 +220,5 @@ test('Groq consent names the selected provider before sending', async () => {
     await act(async () => form.dispatchEvent(new Event('submit', {bubbles:true, cancelable:true})));
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(ui.host.textContent).toContain('Check soil moisture.');
-  } finally { await ui.close(); }
-});
-
-test('speech errors explain device, network and language failures separately', async () => {
-  const recognition = recognitionStub();
-  const ui = await mount(vi.fn(async () => response({configured:false})));
-  try {
-    for (const [error, expected] of [['audio-capture','microphone audio'], ['network','could not connect'], ['language-not-supported','speech language']]) {
-      await ui.click(ui.button('Speak a crop or symptom'));
-      await act(async () => recognition().onerror({error}));
-      expect(ui.host.querySelector('[role="alert"]').textContent).toContain(expected);
-    }
   } finally { await ui.close(); }
 });

@@ -153,7 +153,6 @@ def get_market_price(
         ("api-key", api_key),
         ("format", "json"),
         ("limit", "100"),
-        ("sort[arrival_date]", "desc"),
         ("filters[commodity]", commodity),
     ]
     if state:
