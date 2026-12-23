@@ -54,9 +54,16 @@ export default function YieldCard({ modelStatus, options }) {
   const defaultCountry = options?.countries?.includes('India')
     ? 'India'
     : options?.countries?.[0] || '';
+  const defaultCrop = options?.crops?.includes('Rice')
+    ? 'Rice'
+    : options?.crops?.[0] || '';
   const yearRange = options?.accepted_prediction_year_range || options?.recommended_prediction_year_range || [];
   const datasetYearRange = options?.dataset_year_range || [];
   const datasetEndYear = datasetYearRange[1];
+  const defaultYear = Math.min(
+    datasetEndYear || yearRange[1] || new Date().getFullYear(),
+    yearRange[1] || datasetEndYear || new Date().getFullYear(),
+  );
   const isExperimental = result?.estimate_type === 'experimental'
     || (result?.year != null && datasetEndYear != null && Number(result.year) > Number(datasetEndYear));
 
@@ -121,7 +128,7 @@ export default function YieldCard({ modelStatus, options }) {
                   id="yield-crop"
                   name="crop"
                   className="form-control"
-                  defaultValue={options?.crops?.[0] || ''}
+                  defaultValue={defaultCrop}
                   required
                   disabled={!options}
                 >
@@ -140,7 +147,7 @@ export default function YieldCard({ modelStatus, options }) {
                   className="form-control"
                   min={yearRange[0]}
                   max={yearRange[1]}
-                  defaultValue={Math.min(new Date().getFullYear(), yearRange[1] || new Date().getFullYear())}
+                  defaultValue={defaultYear}
                   required
                   disabled={!options}
                 />

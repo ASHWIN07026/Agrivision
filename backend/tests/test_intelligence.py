@@ -143,11 +143,25 @@ class IntelligenceTests(unittest.TestCase):
         self.assertEqual(weather_description(95), "Thunderstorm")
         with patch("app.services.agricultural_intelligence._geocode", return_value={"latitude": 1, "longitude": 2, "name": "Test"}), patch(
             "app.services.agricultural_intelligence._fetch_json",
-            return_value={"current": {"weather_code": 0}, "daily": {"time": ["2026-01-01"], "precipitation_sum": [60], "temperature_2m_max": [40]}}):
+            return_value={"current": {"weather_code": 0}, "daily": {"time": ["2026-01-01"], "precipitation_sum": [60], "temperature_2m_max": [40], "wind_speed_10m_max": [45], "weather_code": [95]}}):
             r = self.client.get("/api/weather/forecast?location=Test")
             self.assertEqual(r.status_code, 200)
-            self.assertEqual(len(r.json()["alerts"]), 2)
+            self.assertEqual(len(r.json()["alerts"]), 4)
             self.assertEqual(r.json()["current"]["conditions"], "Clear sky")
+
+    def test_history_delete_and_clear(self):
+        self.client.post("/api/soil/recommend", json={"soil_type": "loam", "ph": 6.5, "nitrogen": 50, "phosphorus": 30, "potassium": 40})
+        summary = self.client.get("/api/dashboard/summary").json()
+        self.assertTrue(summary["available"])
+        self.assertEqual(len(summary["results"]), 1)
+        item_id = summary["results"][0]["id"]
+        self.assertEqual(self.client.delete(f"/api/dashboard/summary/{item_id}").status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/dashboard/summary/{item_id}").status_code, 404)
+        self.assertEqual(self.client.get("/api/dashboard/summary").json()["results"], [])
+        self.client.post("/api/soil/recommend", json={"soil_type": "loam", "ph": 6.5, "nitrogen": 50, "phosphorus": 30, "potassium": 40})
+        cleared = self.client.delete("/api/dashboard/summary")
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.json()["deleted_count"], 1)
 
     def test_segmentation_proposal(self):
         from PIL import ImageDraw

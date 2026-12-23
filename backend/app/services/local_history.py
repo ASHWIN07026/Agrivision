@@ -25,8 +25,24 @@ def record_result(kind, result):
 def recent_results():
     try:
         with closing(_connect()) as connection:
-            rows = connection.execute("SELECT kind, result, created_at FROM history ORDER BY id DESC LIMIT 30").fetchall()
-        return {"available": True, "results": [{"kind": kind, "result": json.loads(result), "created_at": created}
-                                               for kind, result, created in rows]}
+            rows = connection.execute("SELECT id, kind, result, created_at FROM history ORDER BY id DESC LIMIT 30").fetchall()
+        return {"available": True, "results": [{"id": row_id, "kind": kind, "result": json.loads(result), "created_at": created}
+                                               for row_id, kind, result, created in rows]}
     except (sqlite3.Error, OSError, ValueError):
         return {"available": False, "results": [], "message": "Local history is unavailable."}
+
+def delete_result(item_id: int):
+    try:
+        with closing(_connect()) as connection, connection:
+            cursor = connection.execute("DELETE FROM history WHERE id = ?", (item_id,))
+        return cursor.rowcount > 0
+    except (sqlite3.Error, OSError):
+        return None
+
+def clear_results():
+    try:
+        with closing(_connect()) as connection, connection:
+            cursor = connection.execute("DELETE FROM history")
+        return cursor.rowcount
+    except (sqlite3.Error, OSError):
+        return None

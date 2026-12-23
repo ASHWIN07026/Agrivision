@@ -163,9 +163,10 @@ def alert_thresholds():
     try:
         rain = float(os.getenv("AGRI_HEAVY_RAIN_MM", "50"))
         heat = float(os.getenv("AGRI_HEAT_C", "38"))
-        if not math.isfinite(rain) or not math.isfinite(heat) or rain <= 0 or not -60 <= heat <= 60:
+        wind = float(os.getenv("AGRI_HIGH_WIND_KMH", "40"))
+        if not math.isfinite(rain) or not math.isfinite(heat) or not math.isfinite(wind) or rain <= 0 or wind <= 0 or not -60 <= heat <= 60:
             raise ValueError()
-        return {"heavy_rain_mm": rain, "heat_c": heat}
+        return {"heavy_rain_mm": rain, "heat_c": heat, "high_wind_kmh": wind}
     except ValueError:
         raise HTTPException(503, "Weather alert thresholds are not configured correctly.") from None
 
@@ -193,15 +194,23 @@ def weather_alerts(daily):
     thresholds = alert_thresholds()
     rain = daily.get("precipitation_sum") or []
     heat = daily.get("temperature_2m_max") or []
-    if not all(isinstance(values, list) for values in (daily.get("time") or [], rain, heat)):
+    wind = daily.get("wind_speed_10m_max") or []
+    codes = daily.get("weather_code") or []
+    if not all(isinstance(values, list) for values in (daily.get("time") or [], rain, heat, wind, codes)):
         raise HTTPException(503, "Weather service returned an invalid forecast.")
     for i, day in enumerate(daily.get("time") or []):
         for values, threshold, level, reason, precaution in (
             (rain, thresholds['heavy_rain_mm'], "high", "Heavy rainfall forecast", "Check drainage and postpone field work if soil is saturated."),
             (heat, thresholds['heat_c'], "high", "High temperature forecast", "Check crop moisture and plan work during cooler hours."),
+            (wind, thresholds['high_wind_kmh'], "medium", "High wind forecast", "Secure crop supports and postpone spraying during strong winds."),
         ):
-            if i < len(values) and isinstance(values[i], (float, int)) and values[i] >= threshold:
+            if i < len(values) and isinstance(values[i], (float, int)) and not isinstance(values[i], bool) and values[i] >= threshold:
                 alerts.append({"date": day, "level": level, "reason": reason, "precaution": precaution})
+        if i < len(codes) and codes[i] in (95, 96, 99):
+            alerts.append({
+                "date": day, "level": "high", "reason": "Thunderstorm risk forecast",
+                "precaution": "Avoid open fields and postpone spraying or irrigation work during thunderstorms.",
+            })
     return alerts
 
 @router.get("/weather/forecast")
@@ -210,7 +219,7 @@ def forecast(location: str = Query(min_length=2, max_length=100)):
     payload = _fetch_json("https://api.open-meteo.com/v1/forecast", {
         "latitude": place["latitude"], "longitude": place["longitude"],
         "current": "temperature_2m,relative_humidity_2m,precipitation,rain,weather_code",
-        "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,precipitation_probability_max",
+        "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,rain_sum,precipitation_probability_max,wind_speed_10m_max,weather_code",
         "timezone": "auto", "forecast_days": 7})
     daily = payload.get("daily") or {}
     if not isinstance(daily, dict):

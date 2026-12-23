@@ -9,6 +9,10 @@ import os
 from pathlib import Path
 import time
 
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
+
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, File, Form, Query, Request, UploadFile
@@ -37,7 +41,7 @@ from app.api.plant_assistant import router as assistant_router
 from app.api.severity import router as severity_router
 from app.api.explanation import router as explanation_router
 from app.api.segmentation import router as segmentation_router
-from app.services.local_history import record_result, recent_results
+from app.services.local_history import clear_results, delete_result, record_result, recent_results
 from app.services.market_analysis import analyze_market
 
 app = FastAPI(title="AgriVision API")
@@ -61,6 +65,22 @@ app.include_router(segmentation_router)
 @app.get("/api/dashboard/summary")
 def dashboard_summary():
     return recent_results()
+
+@app.delete("/api/dashboard/summary/{item_id}")
+def delete_dashboard_item(item_id: int):
+    deleted = delete_result(item_id)
+    if deleted is None:
+        return JSONResponse(status_code=503, content={"status": "error", "message": "Local history is unavailable."})
+    if not deleted:
+        return JSONResponse(status_code=404, content={"status": "error", "message": "History entry not found."})
+    return {"deleted": True, "id": item_id}
+
+@app.delete("/api/dashboard/summary")
+def clear_dashboard_history():
+    deleted_count = clear_results()
+    if deleted_count is None:
+        return JSONResponse(status_code=503, content={"status": "error", "message": "Local history is unavailable."})
+    return {"deleted_count": deleted_count}
 
 @app.get("/api/market/trends")
 def market_trends(crop: str = Query(..., min_length=1, max_length=50),
